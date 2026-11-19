@@ -1,7 +1,11 @@
 name: fpga-build
 run-name: ${{ github.actor }} Building FPGA bitstreams
 on:
-  [push]
+  # Branches only. A release tag lands on a commit main has already built, and
+  # a run for it diffs empty against origin/main, skips every bitstream, and
+  # leaves those skips as the newest checks on the merge commit.
+  push:
+    branches: ['**']
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
@@ -230,13 +234,23 @@ jobs:
         id: build
         env:
           BSV_LIB_DIR: /opt/bsc-2022.01/lib
+          TARGET: ${{ matrix.target }}
         run: |
-          OUTPUT=$(buck2 build ${{ matrix.target }} --show-output | awk '{print $2}')
+          # Not piped into awk: this shell runs without pipefail, so a pipe
+          # reports awk's status and a failed build passes as a success.
+          buck2 build "$TARGET" --show-output > "$RUNNER_TEMP/show-output.txt"
+          OUTPUT=$(awk '{print $2}' "$RUNNER_TEMP/show-output.txt")
+          # An empty path would make dirname return "." and upload the whole
+          # workspace as the artifact.
+          if [ -z "$OUTPUT" ]; then
+            echo "::error::buck2 reported no output for $TARGET"
+            exit 1
+          fi
           OUTPUT_DIR=$(dirname "$OUTPUT")
           echo "Build output: $OUTPUT"
           echo "Output directory: $OUTPUT_DIR"
           echo "output_dir=$OUTPUT_DIR" >> "$GITHUB_OUTPUT"
-          TARGET_NAME=$(echo "${{ matrix.target }}" | sed 's|.*:||' | tr '_' '-')
+          TARGET_NAME=$(echo "$TARGET" | sed 's|.*:||' | tr '_' '-')
           echo "artifact_name=${TARGET_NAME}-image" >> "$GITHUB_OUTPUT"
 
       - name: Upload artifact
@@ -247,6 +261,9 @@ jobs:
           overwrite: true
 
       - name: Cleanup
+        # The runners are persistent, so a failed build must not leave its
+        # workspace behind for the next job.
+        if: always()
         run: bash .github/cleanup.sh
 
   # iCE40 bitstream builds (BSV and VHDL via Yosys)
@@ -281,13 +298,23 @@ jobs:
         id: build
         env:
           BSV_LIB_DIR: /opt/bsc-2022.01/lib
+          TARGET: ${{ matrix.target }}
         run: |
-          OUTPUT=$(buck2 build ${{ matrix.target }} --show-output | awk '{print $2}')
+          # Not piped into awk: this shell runs without pipefail, so a pipe
+          # reports awk's status and a failed build passes as a success.
+          buck2 build "$TARGET" --show-output > "$RUNNER_TEMP/show-output.txt"
+          OUTPUT=$(awk '{print $2}' "$RUNNER_TEMP/show-output.txt")
+          # An empty path would make dirname return "." and upload the whole
+          # workspace as the artifact.
+          if [ -z "$OUTPUT" ]; then
+            echo "::error::buck2 reported no output for $TARGET"
+            exit 1
+          fi
           OUTPUT_DIR=$(dirname "$OUTPUT")
           echo "Build output: $OUTPUT"
           echo "Output directory: $OUTPUT_DIR"
           echo "output_dir=$OUTPUT_DIR" >> "$GITHUB_OUTPUT"
-          TARGET_NAME=$(echo "${{ matrix.target }}" | sed 's|.*:||' | tr '_' '-')
+          TARGET_NAME=$(echo "$TARGET" | sed 's|.*:||' | tr '_' '-')
           echo "artifact_name=${TARGET_NAME}-image" >> "$GITHUB_OUTPUT"
 
       - name: Upload artifact
@@ -298,6 +325,9 @@ jobs:
           overwrite: true
 
       - name: Cleanup
+        # The runners are persistent, so a failed build must not leave its
+        # workspace behind for the next job.
+        if: always()
         run: bash .github/cleanup.sh
 
   # ECP5 bitstream builds (BSV and VHDL via Yosys)
@@ -332,13 +362,23 @@ jobs:
         id: build
         env:
           BSV_LIB_DIR: /opt/bsc-2022.01/lib
+          TARGET: ${{ matrix.target }}
         run: |
-          OUTPUT=$(buck2 build ${{ matrix.target }} --show-output | awk '{print $2}')
+          # Not piped into awk: this shell runs without pipefail, so a pipe
+          # reports awk's status and a failed build passes as a success.
+          buck2 build "$TARGET" --show-output > "$RUNNER_TEMP/show-output.txt"
+          OUTPUT=$(awk '{print $2}' "$RUNNER_TEMP/show-output.txt")
+          # An empty path would make dirname return "." and upload the whole
+          # workspace as the artifact.
+          if [ -z "$OUTPUT" ]; then
+            echo "::error::buck2 reported no output for $TARGET"
+            exit 1
+          fi
           OUTPUT_DIR=$(dirname "$OUTPUT")
           echo "Build output: $OUTPUT"
           echo "Output directory: $OUTPUT_DIR"
           echo "output_dir=$OUTPUT_DIR" >> "$GITHUB_OUTPUT"
-          TARGET_NAME=$(echo "${{ matrix.target }}" | sed 's|.*:||' | tr '_' '-')
+          TARGET_NAME=$(echo "$TARGET" | sed 's|.*:||' | tr '_' '-')
           echo "artifact_name=${TARGET_NAME}-image" >> "$GITHUB_OUTPUT"
 
       - name: Upload artifact
@@ -349,6 +389,9 @@ jobs:
           overwrite: true
 
       - name: Cleanup
+        # The runners are persistent, so a failed build must not leave its
+        # workspace behind for the next job.
+        if: always()
         run: bash .github/cleanup.sh
 
   # Summary job that consolidates all FPGA build results for required status checks
@@ -361,6 +404,14 @@ jobs:
       - name: Check build results
         run: |
           echo "Checking results of all FPGA build jobs..."
+
+          # A detect job that did not finish leaves has_changes empty, which
+          # would otherwise read as "nothing to build".
+          DETECT_RESULT="${{ needs.detect-changes.result }}"
+          if [ "$DETECT_RESULT" != "success" ]; then
+            echo "✗ detect-changes: $DETECT_RESULT"
+            exit 1
+          fi
 
           # Check if we had changes to process
           if [ "${{ needs.detect-changes.outputs.has_changes }}" != "true" ]; then

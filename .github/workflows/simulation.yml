@@ -1,7 +1,10 @@
 name: simulation
 run-name: ${{ github.actor }} running HDL simulations
 on:
-  [push]
+  # Branches only; see build.yml. A release tag sits on a commit main has
+  # already tested, and its run would only record skips against that commit.
+  push:
+    branches: ['**']
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
