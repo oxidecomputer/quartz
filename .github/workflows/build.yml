@@ -206,7 +206,9 @@ jobs:
   vivado-bitstreams:
     needs: detect-changes
     if: ${{ needs.detect-changes.outputs.has_changes == 'true' && fromJson(needs.detect-changes.outputs.vivado_bitstreams).target[0] != null }}
-    runs-on: self-hosted
+    # Newer Vivado versions need a license, which only some runners have. A
+    # runner must carry both labels to be picked.
+    runs-on: [self-hosted, vivado]
     strategy:
       fail-fast: false
       matrix: ${{ fromJson(needs.detect-changes.outputs.vivado_bitstreams) }}
