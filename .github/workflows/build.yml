@@ -229,7 +229,7 @@ jobs:
       - name: Setup PATH
         run: |
           echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
-          echo "/opt/Xilinx/Vivado/2024.1/bin" >> "$GITHUB_PATH"
+          echo "/opt/Xilinx/2026.2/Vivado/bin" >> "$GITHUB_PATH"
           echo "/opt/bsc-2022.01/bin" >> "$GITHUB_PATH"
 
       - name: Build bitstream
