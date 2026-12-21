@@ -4,6 +4,7 @@ import io
 import argparse
 import zipfile
 
+from datetime import timedelta
 from pathlib import Path
 import arrow
 import requests
@@ -27,6 +28,14 @@ parser.add_argument("--zip", default=None, help="Path to zip file to use instead
 # Register map docs go to the GH release but not into hubris, which has no
 # consumer for them.
 hubris_ignore = [".html", ".adoc", ".log", ".rpt"]
+
+GH_OWNER = "oxidecomputer"
+GH_REPO = "quartz"
+
+# The releaser takes the newest artifact with the right name, which is only
+# the build you meant if CI has run recently. Past this age it is more likely
+# that the expected build never produced an artifact.
+STALE_ARTIFACT_AGE = timedelta(days=1)
 
 def main():
     """
@@ -67,7 +76,7 @@ def main():
         if token is None:
             print("the --token option or an env_variable GITHUB_TOKEN is required to use this tool")
             sys.exit(1)
-        api = GhApi(owner='oxidecomputer', repo='quartz', token=token)
+        api = GhApi(owner=GH_OWNER, repo=GH_REPO, token=token)
 
     zip_file, build_sha = process_gh_build(args, api, project_info.job_name)
     project_info.add_archive(zip_file)
@@ -115,6 +124,8 @@ def process_gh_build(args, api, name: str):
         print("Fetching latest from GitHub")
         # Download the artifact from github
         artifact_inf = get_latest_artifact_info(api, name, branch=args.branch)
+        # Before the download, so the source is on screen even if that fails.
+        report_artifact_source(artifact_inf)
         zip_file = download_artifact(api, artifact_inf)
         build_sha = artifact_inf["workflow_run"]["head_sha"]
     else:
@@ -149,6 +160,25 @@ def get_latest_artifact_info(api, fpga_name: str, branch: str = "main") -> dict:
         sys.exit(1)
     live = sorted(live, key=lambda x: arrow.get(x["created_at"]), reverse=True)
     return live[0]
+
+
+def report_artifact_source(artifact_inf: dict, now=None):
+    """
+    Say which CI run the artifact came from and when it was built, and warn
+    if it is old enough that it may not be the build the user has in mind.
+    """
+    run = artifact_inf["workflow_run"]
+    created = arrow.get(artifact_inf["created_at"])
+    now = now or arrow.utcnow()
+
+    print(f"Artifact {artifact_inf['name']} from commit {run['head_sha'][:12]}")
+    print(f"  CI run: https://github.com/{GH_OWNER}/{GH_REPO}/actions/runs/{run['id']}")
+    print(f"  Built:  {created.to('local').format('ddd YYYY-MM-DD HH:mm:ss ZZZ')} "
+          f"({created.humanize(now)})")
+    if now - created > STALE_ARTIFACT_AGE:
+        print(f"WARNING: artifact is more than {STALE_ARTIFACT_AGE.days} day old "
+              f"(built {created.humanize(now)}); check that this is the build "
+              "you intend to release")
 
 
 def download_artifact(api: GhApi, artifact_inf: dict):

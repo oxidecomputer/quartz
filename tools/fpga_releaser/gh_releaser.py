@@ -36,5 +36,7 @@ def do_gh_release(api: GhApi, info, skip_mods=False):
         full_files = [Path(temp_dir) / Path(x) for x in files]
         # Create a Release
         rel = api.create_release(tag_name,sha,name,body, files=full_files)
-        info.add_release_url(rel.get('url'))
+        # html_url is the release page; 'url' is the REST endpoint, which is
+        # no use as a link in the README.
+        info.add_release_url(rel.get('html_url'))
     
